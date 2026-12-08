@@ -20,6 +20,13 @@ func (m *CallManager) initCodec() {
 }
 
 func (m *CallManager) FeedCapturedPCM(data []float32) {
+	// Recording tap: hand the captured uplink to a parallel branch before the
+	// media lock. The recorder copies the samples synchronously and never
+	// blocks on I/O, so this can neither add latency nor drop a frame.
+	if m.OnOperatorAudio != nil {
+		m.OnOperatorAudio(data)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

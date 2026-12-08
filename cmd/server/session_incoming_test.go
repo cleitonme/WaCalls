@@ -381,7 +381,7 @@ func newTestSessionManagerWithBroker(t *testing.T, maxCalls int, broker *Broker)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newSessionManager(ctx, container, broker, store, waLog.Noop, slog.Default(), maxCalls, nil)
+	return newSessionManager(ctx, container, broker, store, waLog.Noop, slog.Default(), maxCalls, nil, nil)
 }
 
 func (b *Broker) setCallStatus(id string, status CallStatus) {

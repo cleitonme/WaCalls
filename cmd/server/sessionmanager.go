@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"wacalls/internal/voip/recording"
+
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -23,6 +25,8 @@ type SessionManager struct {
 	log       *slog.Logger
 	maxCalls  int
 	waVersion *waVersionResolver
+	// recordings é nil quando a gravação de chamadas está desativada.
+	recordings *recording.Store
 
 	mu       sync.RWMutex
 	sessions map[string]*Session
@@ -32,18 +36,19 @@ type SessionManager struct {
 	imports map[string]importStatus
 }
 
-func newSessionManager(ctx context.Context, container *sqlstore.Container, broker *Broker, store *sessionStore, waLogger waLog.Logger, log *slog.Logger, maxCalls int, waVersion *waVersionResolver) *SessionManager {
+func newSessionManager(ctx context.Context, container *sqlstore.Container, broker *Broker, store *sessionStore, waLogger waLog.Logger, log *slog.Logger, maxCalls int, waVersion *waVersionResolver, recordings *recording.Store) *SessionManager {
 	m := &SessionManager{
-		appCtx:    ctx,
-		container: container,
-		broker:    broker,
-		store:     store,
-		waLogger:  waLogger,
-		log:       log,
-		maxCalls:  maxCalls,
-		waVersion: waVersion,
-		sessions:  map[string]*Session{},
-		imports:   map[string]importStatus{},
+		appCtx:     ctx,
+		container:  container,
+		broker:     broker,
+		store:      store,
+		waLogger:   waLogger,
+		log:        log,
+		maxCalls:   maxCalls,
+		waVersion:  waVersion,
+		recordings: recordings,
+		sessions:   map[string]*Session{},
+		imports:    map[string]importStatus{},
 	}
 	m.startPresenceKeepalive()
 	return m

@@ -180,6 +180,34 @@ Limits of the WebSocket transport:
 - It still depends on the server and the network path; idle proxy timeouts are
   countered with WebSocket pings every 20 s.
 
+## Call recording
+
+Recording is **on by default** — no extra configuration is required. Each call is
+encoded server-side to a stereo **MP3** (left = operator/browser mic, right = peer),
+sampled at 16 kHz with the pure-Go [hostfog/mp3](https://github.com/hostfog/mp3)
+encoder (no cgo, no ffmpeg, so the plain `go build` stays self-contained).
+
+- The two legs are tapped in parallel (`OnOperatorAudio` / `OnPeerAudio`); feeding
+  the recorder never blocks or delays the live media path.
+- Files are written to `<record-dir>/<session>/<callId>.mp3` (default
+  `<db dir>/recordings`, i.e. `/data/recordings` in Docker via the `/data` volume).
+- Each file is **deleted automatically 60 minutes after creation** (`-record-ttl`).
+- Disable globally with `-record=false` (or `WACALLS_RECORD=false`). A call can
+  also opt out per request with `"record": false` in `POST .../calls`; omitting
+  the field follows the server default. The panel's record toggle defaults to on.
+
+Download with the normal API key:
+
+```
+GET /api/sessions/{sid}/calls/{id}/recording      (X-API-Key or ?apiKey=)
+→ 200 audio/mpeg          # attachment; filename="<callId>.mp3"
+→ 404                     # unknown session, unknown call or expired file
+```
+
+The lookup is scoped by `(sid, callId)`, so a recording can only be fetched
+under the session that produced it. Like the rest of the API, there is no
+per-user authorization — anyone with the API key can download.
+
 ## Requirements
 
 - **Go 1.26+**
@@ -240,6 +268,9 @@ go run ./cmd/server -static client/dist -addr :8080
 | `-static` | `client/dist` | Static client directory (optional) |
 | `-debug` | `false` | Verbose logging (includes whatsmeow's internal log) |
 | `-max-calls-per-session` | `1` | Max concurrent calls per session (`0` = unlimited) |
+| `-record` | `true` | Record calls by default (also `WACALLS_RECORD`; `-record=false` disables) |
+| `-record-dir` | `<db dir>/recordings` | Directory for call recordings (also `WACALLS_RECORD_DIR`) |
+| `-record-ttl` | `60m` | Retention before each recording is deleted (also `WACALLS_RECORD_TTL`) |
 | `-wa-version-url` | WuzAPI sources | Comma-separated `waversion.json` sources (also `WACALLS_WA_VERSION_URL`) |
 
 #### WhatsApp Web version
@@ -269,6 +300,7 @@ originating `sessionId`.
 | `POST` | `/api/sessions/{sid}/calls/{id}/accept` | Accept an incoming call |
 | `POST` | `/api/sessions/{sid}/calls/{id}/reject` | Reject an incoming call |
 | `DELETE` | `/api/sessions/{sid}/calls/{id}` | End an active call |
+| `GET` | `/api/sessions/{sid}/calls/{id}/recording` | Download the call recording (MP3) |
 | `GET` | `/api/sessions/{sid}/history` | Recent call history (up to 50 records) |
 | `GET` | `/api/sessions/{sid}/proxy` | Get the channel's proxy config (password masked) |
 | `POST` | `/api/sessions/{sid}/proxy` | Save proxy config and reconnect the channel |

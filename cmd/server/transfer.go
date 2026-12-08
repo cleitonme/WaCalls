@@ -60,7 +60,7 @@ func (s *server) doTransfer(sess *Session, w http.ResponseWriter, r *http.Reques
 	}
 	s.broker.emitCallHeld(sess.id, callID)
 
-	transferCallID, err := targetSess.startOutgoing(r.Context(), peerJID, false)
+	transferCallID, err := targetSess.startOutgoing(r.Context(), peerJID, false, nil)
 	if err != nil {
 		_ = ac.cm.UnholdCall()
 		s.broker.emitCallUnheld(sess.id, callID)
@@ -84,7 +84,7 @@ func (s *server) monitorTransfer(
 	transferSess *Session, transferCallID string,
 ) {
 	const (
-		pollInterval   = 500 * time.Millisecond
+		pollInterval    = 500 * time.Millisecond
 		transferTimeout = 60 * time.Second
 	)
 	deadline := time.Now().Add(transferTimeout)

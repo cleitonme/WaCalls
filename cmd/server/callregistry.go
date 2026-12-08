@@ -19,6 +19,7 @@ type mediaBridge interface {
 type activeCall struct {
 	cm          *call.CallManager
 	bridge      mediaBridge
+	rec         *callRecorder
 	stopRinging func()
 }
 

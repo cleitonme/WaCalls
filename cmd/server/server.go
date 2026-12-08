@@ -4,6 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"path/filepath"
+	"time"
+
+	"wacalls/internal/voip/recording"
 
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
@@ -14,6 +18,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// recordConfig carries the process-wide call-recording settings.
+type recordConfig struct {
+	enabled bool
+	dir     string
+	ttl     time.Duration
+}
+
 type server struct {
 	broker    *Broker
 	sessions  *SessionManager
@@ -22,6 +33,8 @@ type server struct {
 	// apiKey é a WACALLS_API_KEY efetiva do processo; usada só para assinar os
 	// tickets curtos do WebSocket de mídia.
 	apiKey string
+	// recordings é nil quando a gravação está desativada.
+	recordings *recording.Store
 }
 
 func openDB(dbPath string) (*sql.DB, error) {
@@ -34,7 +47,7 @@ func openDB(dbPath string) (*sql.DB, error) {
 	return db, nil
 }
 
-func newServer(ctx context.Context, dbPath, staticDir string, maxCalls int, waVersionURLs []string, log *slog.Logger) (*server, error) {
+func newServer(ctx context.Context, dbPath, staticDir string, maxCalls int, waVersionURLs []string, rec recordConfig, log *slog.Logger) (*server, error) {
 	db, err := openDB(dbPath)
 	if err != nil {
 		return nil, err
@@ -55,9 +68,22 @@ func newServer(ctx context.Context, dbPath, staticDir string, maxCalls int, waVe
 		waLogger = waLog.Stdout("WA", "INFO", true)
 	}
 
+	var recordings *recording.Store
+	if rec.enabled {
+		dir := rec.dir
+		if dir == "" {
+			dir = filepath.Join(filepath.Dir(dbPath), "recordings")
+		}
+		st, err := recording.NewStore(dir, rec.ttl, log)
+		if err != nil {
+			return nil, err
+		}
+		recordings = st
+	}
+
 	broker := NewBroker()
-	mgr := newSessionManager(ctx, container, broker, store, waLogger, log, maxCalls, newWAVersionResolver(log, waVersionURLs))
+	mgr := newSessionManager(ctx, container, broker, store, waLogger, log, maxCalls, newWAVersionResolver(log, waVersionURLs), recordings)
 	broker.SnapshotFn = mgr.snapshotEvents
 
-	return &server{broker: broker, sessions: mgr, log: log, staticDir: staticDir}, nil
+	return &server{broker: broker, sessions: mgr, log: log, staticDir: staticDir, recordings: recordings}, nil
 }

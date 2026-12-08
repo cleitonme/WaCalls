@@ -47,6 +47,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/reject", s.handleReject)
 	mux.HandleFunc("DELETE /api/sessions/{sid}/calls/{id}", s.handleEndCall)
 	mux.HandleFunc("GET /api/sessions/{sid}/calls/{id}", s.handleGetCall)
+	mux.HandleFunc("GET /api/sessions/{sid}/calls/{id}/recording", s.handleCallRecording)
 	mux.HandleFunc("PUT /api/sessions/{sid}/calls/{id}/hold", s.handleHold)
 	mux.HandleFunc("PUT /api/sessions/{sid}/calls/{id}/unhold", s.handleUnhold)
 	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/transfer", s.handleTransfer)
@@ -333,6 +334,36 @@ func (s *server) handleGetCall(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleCallRecording serves the MP3 recording for a call. Authentication is
+// enforced by withAuth (every /api/* route); lookup is scoped by (sid, callId)
+// so a recording cannot be downloaded under another session.
+func (s *server) handleCallRecording(w http.ResponseWriter, r *http.Request) {
+	sid := r.PathValue("sid")
+	callID := r.PathValue("id")
+	if s.sessionByID(w, sid) == nil {
+		return
+	}
+	if s.recordings == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "recording unavailable"})
+		return
+	}
+	path, ok := s.recordings.Path(sid, callID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no recording for this call"})
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no recording for this call"})
+		return
+	}
+	defer f.Close()
+
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", callID+".mp3"))
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
 func (s *server) handleHold(w http.ResponseWriter, r *http.Request) {
 	sess := s.sessionByID(w, r.PathValue("sid"))
 	if sess == nil {
@@ -445,7 +476,7 @@ func (s *server) doStartCall(sess *Session, w http.ResponseWriter, r *http.Reque
 	var body struct {
 		Phone      string `json:"phone"`
 		DurationMs int    `json:"duration_ms"`
-		Record     bool   `json:"record"`
+		Record     *bool  `json:"record"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Phone) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "phone required"})
@@ -460,7 +491,7 @@ func (s *server) doStartCall(sess *Session, w http.ResponseWriter, r *http.Reque
 	}
 	peer := types.NewJID(normalizePhone(body.Phone), types.DefaultUserServer)
 
-	callID, err := sess.startOutgoing(r.Context(), peer, false)
+	callID, err := sess.startOutgoing(r.Context(), peer, false, body.Record)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

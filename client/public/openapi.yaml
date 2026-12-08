@@ -6,8 +6,12 @@ info:
     API HTTP do **WaCalls** — chamadas de voz do WhatsApp pelo navegador.
 
     ## Autenticação
-    Não há login/senha. Todas as rotas aceitam o header **`X-Client-Id`** (qualquer
-    identificador estável), usado para marcar o "dono" das chamadas e filtrar eventos.
+    Não há login/senha. Quando `WACALLS_API_KEY` está definida, todas as rotas `/api/*`
+    exigem o header **`X-API-Key`** (o parâmetro de query `?apiKey=` também é aceito).
+    Com a variável vazia, não há autenticação.
+
+    O header **`X-Client-Id`** (qualquer identificador estável) é opcional e serve para
+    marcar o "dono" das chamadas e filtrar eventos.
 
     > ⚠️ A API inicia/controla as chamadas (sinalização), mas o **áudio** exige um cliente
     > WebRTC (navegador) com captura de microfone — não é possível só com chamadas HTTP.
@@ -66,7 +70,13 @@ components:
       properties:
         phone: { type: string, example: "5561999999999", description: "DDI+DDD+número" }
         duration_ms: { type: integer, example: 300000 }
-        record: { type: boolean, example: false }
+        record:
+          type: boolean
+          default: true
+          example: true
+          description: >-
+            Grava a chamada em MP3. Omitido usa o padrão do servidor (ligado, salvo
+            `-record=false`). `false` desliga só esta chamada.
 
 paths:
   /api/config:
@@ -352,6 +362,39 @@ paths:
         - { $ref: "#/components/parameters/ClientId" }
       responses:
         "204": { description: Encerrada }
+
+  /api/sessions/{sid}/calls/{id}/recording:
+    get:
+      tags: [Chamadas]
+      summary: Baixa a gravação da chamada (MP3)
+      description: |
+        Retorna o MP3 gravado no servidor: estéreo, 16 kHz
+        (esquerda = operador/microfone do navegador, direita = peer do WhatsApp).
+
+        A gravação é ligada por padrão e apagada automaticamente 60 min após a
+        criação (`-record-ttl`); chamadas iniciadas com `record: false` não geram arquivo.
+
+        Usa a mesma autenticação do restante da API (`X-API-Key`, ou nada quando
+        `WACALLS_API_KEY` está vazia) e o download é restrito à sessão que gerou a chamada.
+      parameters:
+        - { $ref: "#/components/parameters/Sid" }
+        - { $ref: "#/components/parameters/CallId" }
+        - { $ref: "#/components/parameters/ClientId" }
+      responses:
+        "200":
+          description: Arquivo MP3 da gravação
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: 'attachment; filename="<id>.mp3"'
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        "401": { description: API key ausente/inválida (quando WACALLS_API_KEY está definida) }
+        "404":
+          description: Sessão inexistente, gravação inexistente, expirada ou de outra sessão
 
   /api/sessions/{sid}/calls/{id}/hold:
     put:

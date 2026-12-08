@@ -7,6 +7,7 @@ run-mlow.ps1
 *.out
 /dist/
 /bin/
+/recordings/
 wacalls.db
 *.db
 *.db-journal

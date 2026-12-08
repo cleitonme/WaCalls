@@ -9,7 +9,7 @@ import { useDevices } from "@/stores/devices";
 
 export const Dialer = ({ sid }: { sid: string }) => {
   const [phone, setPhone] = useState("");
-  const [record, setRecord] = useState(false);
+  const [record, setRecord] = useState(true);
   const micId = useDevices((s) => s.micId);
   const startCall = useStartCall(sid, micId);
 

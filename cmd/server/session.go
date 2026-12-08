@@ -64,14 +64,15 @@ func newSession(mgr *SessionManager, id, name string, client *whatsmeow.Client) 
 	return s
 }
 
-func (s *Session) createCall(callID string) *call.CallManager {
+func (s *Session) createCall(callID string, record *bool) *call.CallManager {
 	cm := call.NewCallManager(wa.NewSocket(s.client), s.log)
-	stopRinging := s.wireCall(cm, callID)
-	s.reg.add(callID, &activeCall{cm: cm, stopRinging: stopRinging})
+	ac := &activeCall{cm: cm, rec: newCallRecorder(s.mgr.recordings, s.id, callID, record, s.log)}
+	ac.stopRinging = s.wireCall(cm, callID, ac)
+	s.reg.add(callID, ac)
 	return cm
 }
 
-func (s *Session) wireCall(cm *call.CallManager, callID string) func() {
+func (s *Session) wireCall(cm *call.CallManager, callID string, ac *activeCall) func() {
 	var timeoutTimer *time.Timer
 	var timeoutMu sync.Mutex
 
@@ -153,15 +154,23 @@ func (s *Session) wireCall(cm *call.CallManager, callID string) func() {
 		}
 	}
 	cm.OnPeerAudio = func(pcm16 []float32) {
-		ac, ok := s.reg.get(callID)
-		if !ok || ac.bridge == nil {
+		// Gravação roda numa ramificação paralela: não depende da ponte do
+		// navegador existir (o peer continua sendo capturado mesmo sem bridge).
+		ac.rec.writePeer(pcm16)
+		acBridge, ok := s.reg.get(callID)
+		if !ok || acBridge.bridge == nil {
 			return
 		}
-		if err := ac.bridge.WritePCM(pcm16); err != nil {
+		if err := acBridge.bridge.WritePCM(pcm16); err != nil {
 			// Falha de escrita = entrega não aconteceu; loga em vez de descartar
 			// silenciosamente (a ponte loga/encerra quando o socket cai).
 			s.log.Debug("peer audio write failed", "call_id", callID, "err", err)
 		}
+	}
+	// Uplink (operador → WhatsApp) para a gravação. FeedCapturedPCM chama este
+	// callback fora do lock de mídia, então o tap nunca segura o áudio.
+	cm.OnOperatorAudio = func(pcm16 []float32) {
+		ac.rec.writeOperator(pcm16)
 	}
 	return func() {
 		stopTimeout()
@@ -177,9 +186,9 @@ func (s *Session) startIncomingCallTimer(callID string) {
 	ac.stopRinging()
 }
 
-func (s *Session) startOutgoing(ctx context.Context, peer types.JID, isVideo bool) (string, error) {
+func (s *Session) startOutgoing(ctx context.Context, peer types.JID, isVideo bool, record *bool) (string, error) {
 	callID := signaling.GenerateCallID()
-	cm := s.createCall(callID)
+	cm := s.createCall(callID, record)
 	if err := cm.StartCall(ctx, callID, peer, isVideo); err != nil {
 		s.removeCall(callID)
 		return "", err
@@ -210,7 +219,7 @@ func (s *Session) onIncomingOfferDirect(ctx context.Context, from types.JID, nod
 			"peer", from.String())
 		return
 	}
-	cm := s.createCall(callID)
+	cm := s.createCall(callID, nil)
 	cm.HandleCallOffer(ctx, node, from)
 	s.startIncomingCallTimer(callID)
 }
@@ -379,6 +388,9 @@ func (s *Session) removeCall(callID string) {
 	if !ok {
 		return
 	}
+	if ac.rec != nil {
+		ac.rec.Close()
+	}
 	if ac.bridge != nil {
 		closeBridge(ac.bridge)
 	}
@@ -508,6 +520,9 @@ func (s *Session) terminateCall(callID string, reason core.EndCallReason) {
 func (s *Session) teardownAllCalls() {
 	for _, ac := range s.reg.drain() {
 		_ = ac.cm.EndCall(context.Background(), core.EndCallReasonUserEnded)
+		if ac.rec != nil {
+			ac.rec.Close()
+		}
 		if ac.bridge != nil {
 			closeBridge(ac.bridge)
 		}

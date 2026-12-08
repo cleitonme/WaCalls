@@ -45,10 +45,11 @@ type CallManager struct {
 	onHold  bool
 	mohStop chan struct{}
 
-	OnStateChange func(*CallInfo)
-	OnIncoming    func(*CallInfo)
-	OnEnded       func(*CallInfo)
-	OnPeerAudio   func([]float32)
+	OnStateChange   func(*CallInfo)
+	OnIncoming      func(*CallInfo)
+	OnEnded         func(*CallInfo)
+	OnPeerAudio     func([]float32)
+	OnOperatorAudio func([]float32)
 }
 
 func NewCallManager(sock core.VoipSocket, log *slog.Logger) *CallManager {

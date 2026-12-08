@@ -25,6 +25,26 @@ func envInt(key string, def int) int {
 	return def
 }
 
+// envBool lê um booleano de uma variável de ambiente (com valor padrão).
+func envBool(key string, def bool) bool {
+	if v := os.Getenv(key); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
+	}
+	return def
+}
+
+// envDuration lê uma duração de uma variável de ambiente (com valor padrão).
+func envDuration(key string, def time.Duration) time.Duration {
+	if v := os.Getenv(key); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return def
+}
+
 func main() {
 	addr := flag.String("addr", ":8080", "HTTP listen address")
 	dbPath := flag.String("db", "wacalls.db", "SQLite session database path")
@@ -32,6 +52,9 @@ func main() {
 	debug := flag.Bool("debug", false, "verbose logging")
 	maxCalls := flag.Int("max-calls-per-session", envInt("WACALLS_MAX_CALLS", 1), "max concurrent calls per session (0 = unlimited)")
 	waVersionURLs := flag.String("wa-version-url", os.Getenv("WACALLS_WA_VERSION_URL"), "comma-separated WhatsApp Web version JSON sources (default: WuzAPI sources)")
+	record := flag.Bool("record", envBool("WACALLS_RECORD", true), "record calls (set -record=false to disable)")
+	recordDir := flag.String("record-dir", os.Getenv("WACALLS_RECORD_DIR"), "directory for call recordings (default: <db dir>/recordings)")
+	recordTTL := flag.Duration("record-ttl", envDuration("WACALLS_RECORD_TTL", 60*time.Minute), "recording retention before automatic deletion")
 	flag.Parse()
 
 	level := slog.LevelInfo
@@ -44,10 +67,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv, err := newServer(ctx, *dbPath, *staticDir, *maxCalls, parseWAVersionURLs(*waVersionURLs), log)
+	srv, err := newServer(ctx, *dbPath, *staticDir, *maxCalls, parseWAVersionURLs(*waVersionURLs), recordConfig{enabled: *record, dir: *recordDir, ttl: *recordTTL}, log)
 	if err != nil {
 		log.Error("startup failed", "err", err)
 		os.Exit(1)
+	}
+	// Close recorders (via session teardown) before the store's janitor.
+	if srv.recordings != nil {
+		defer srv.recordings.Close()
 	}
 	defer srv.sessions.disconnectAll()
 
