@@ -8,6 +8,7 @@ type CallListRow = {
   owner: string | null;
   direction: "outbound" | "inbound";
   peer: string;
+  peerPhone?: string;
   startedAt: number;
   status: CallStatus;
   endedAt?: number;
@@ -19,9 +20,9 @@ export type BrokerEvent =
     | { type: "session-qr"; sessionId: string; qr: string }
     | { type: "auth-state"; sessionId: string; paired: boolean; state: SessionState; qr?: string }
     | { type: "call-list"; calls: CallListRow[] }
-    | { type: "call-status"; sessionId: string; id: string; owner: string | null; status: CallStatus; peer: string; startedAt: number }
+    | { type: "call-status"; sessionId: string; id: string; owner: string | null; status: CallStatus; peer: string; peerPhone?: string; startedAt: number }
     | { type: "call-ended"; sessionId: string; id: string; owner: string | null; reason: string; endedAt: number }
-    | { type: "incoming"; sessionId: string; id: string; peer: string; offeredAt: number }
+    | { type: "incoming"; sessionId: string; id: string; peer: string; peerPhone?: string; offeredAt: number }
     | { type: "incoming-claimed"; sessionId: string; id: string; owner: string };
 
 type Listener = (ev: BrokerEvent) => void;

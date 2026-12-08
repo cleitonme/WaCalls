@@ -327,6 +327,13 @@ paths:
                   id: { type: string, example: "ABCDEF1234" }
                   sid: { type: string, example: "6458cca60a17c0cefa71de9da9dc92a2" }
                   peer: { type: string, example: "5561999999999@s.whatsapp.net" }
+                  peerPhone:
+                    type: string
+                    description: >-
+                      Número de telefone (JID `@s.whatsapp.net`) que a oferta alegou para um peer
+                      `@lid` (caller_pn). Não verificado, só ao vivo (não vai para o histórico);
+                      `peer` continua sendo a identidade do chamador.
+                    example: "5561988887777@s.whatsapp.net"
                   state:
                     type: string
                     enum: [active, held, transferring, ended, ringing, initiating, connecting]
@@ -567,6 +574,11 @@ paths:
       description: |
         Server-Sent Events. Tipos existentes: `session-list`, `session-qr`, `auth-state`,
         `call-list`, `call-status`, `call-ended`, `incoming`, `incoming-claimed`.
+
+        Os eventos `incoming`, `call-status` e as linhas de `call-list` podem trazer o campo
+        opcional `peerPhone`: o número que a oferta alegou para um chamador `@lid` que o store
+        não resolveu (o `caller_pn` da oferta). É não verificado e só ao vivo — `peer` continua
+        sendo a identidade do chamador e `peerPhone` não vai para o histórico.
 
         `auth-state` pode trazer `state: "passkey_required"` quando a WhatsApp exige
         autenticação via passkey para a conta — pareamento por QR code não é suportado

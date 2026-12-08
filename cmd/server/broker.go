@@ -17,11 +17,14 @@ const (
 )
 
 type CallRecord struct {
-	SessionID string     `json:"sessionId"`
-	CallID    string     `json:"callId"`
-	Owner     *string    `json:"owner"`
-	Direction string     `json:"direction"`
-	Peer      string     `json:"peer"`
+	SessionID string  `json:"sessionId"`
+	CallID    string  `json:"callId"`
+	Owner     *string `json:"owner"`
+	Direction string  `json:"direction"`
+	Peer      string  `json:"peer"`
+	// PeerPhone is the phone-number JID the offer claims for a @lid peer (caller_pn). Unverified;
+	// Peer stays the caller's identity. Live only: not persisted to history.
+	PeerPhone string     `json:"peerPhone,omitempty"`
 	StartedAt int64      `json:"startedAt"`
 	Status    CallStatus `json:"status"`
 	EndedAt   *int64     `json:"endedAt,omitempty"`
@@ -35,9 +38,9 @@ type AuthSnapshot struct {
 }
 
 type SessionInfo struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	JID    string `json:"jid"`
+	ID     string     `json:"id"`
+	Name   string     `json:"name"`
+	JID    string     `json:"jid"`
 	State  string     `json:"state"`
 	Paired bool       `json:"paired"`
 	Proxy  *ProxyInfo `json:"proxy,omitempty"`
@@ -115,10 +118,14 @@ func (b *Broker) upsertCall(r CallRecord) {
 	b.calls[r.CallID] = &cp
 	b.mu.Unlock()
 	b.broadcastCallList()
-	b.broadcast(map[string]any{
+	ev := map[string]any{
 		"type": "call-status", "sessionId": r.SessionID, "id": r.CallID, "owner": r.Owner,
 		"status": r.Status, "peer": r.Peer, "startedAt": r.StartedAt,
-	})
+	}
+	if r.PeerPhone != "" {
+		ev["peerPhone"] = r.PeerPhone
+	}
+	b.broadcast(ev)
 }
 
 func (b *Broker) getCall(id string) (*CallRecord, bool) {
@@ -181,6 +188,8 @@ func (b *Broker) endCall(id, reason string) {
 	c.Status = StatusEnded
 	c.EndedAt = &now
 	c.EndReason = reason
+	// peerPhone is live-only; keep it out of history.
+	c.PeerPhone = ""
 	ended := *c
 	delete(b.calls, id)
 	b.history = append(b.history, ended)
@@ -204,10 +213,14 @@ func (b *Broker) broadcastCallList() {
 	b.broadcast(map[string]any{"type": "call-list", "calls": list})
 }
 
-func (b *Broker) emitIncoming(sessionID, id, peer string) {
-	b.broadcast(map[string]any{
+func (b *Broker) emitIncoming(sessionID, id, peer, peerPhone string) {
+	ev := map[string]any{
 		"type": "incoming", "sessionId": sessionID, "id": id, "peer": peer, "offeredAt": time.Now().UnixMilli(),
-	})
+	}
+	if peerPhone != "" {
+		ev["peerPhone"] = peerPhone
+	}
+	b.broadcast(ev)
 }
 
 func (b *Broker) emitIncomingClaimed(sessionID, id, owner string) {

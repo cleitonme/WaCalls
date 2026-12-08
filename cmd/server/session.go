@@ -105,11 +105,16 @@ func (s *Session) wireCall(cm *call.CallManager, callID string) func() {
 	}
 
 	cm.OnIncoming = func(c *call.CallInfo) {
+		raw, _ := types.ParseJID(c.PeerJid)
+		pj := resolvePeerJID(context.Background(), s.client, raw)
+		peer := pj.String()
+		peerPhone := claimedPhone(pj, c.CallerPn)
 		s.mgr.broker.upsertCall(CallRecord{
-			SessionID: s.id, CallID: c.CallID, Direction: "inbound", Peer: c.PeerJid,
+			SessionID: s.id, CallID: c.CallID, Direction: "inbound", Peer: peer,
+			PeerPhone: peerPhone,
 			StartedAt: time.Now().UnixMilli(), Status: StatusRinging,
 		})
-		s.mgr.broker.emitIncoming(s.id, c.CallID, c.PeerJid)
+		s.mgr.broker.emitIncoming(s.id, c.CallID, peer, peerPhone)
 	}
 	cm.OnStateChange = func(c *call.CallInfo) {
 		if c.IsEnded() {
@@ -134,6 +139,8 @@ func (s *Session) wireCall(cm *call.CallManager, callID string) func() {
 		}
 		if existing != nil {
 			rec.Owner = existing.Owner
+			rec.Peer = existing.Peer
+			rec.PeerPhone = existing.PeerPhone
 			rec.StartedAt = existing.StartedAt
 		}
 		s.mgr.broker.upsertCall(rec)
